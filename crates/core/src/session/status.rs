@@ -75,6 +75,7 @@ pub fn skip_label(reason: SkipReason) -> &'static str {
         SkipReason::NotProse => "not prose",
         SkipReason::NoRoom => "no room for the suggestion",
         SkipReason::Elevated => "app runs as administrator",
+        SkipReason::KeysTaken => "this box needs Tab and no other accept key is set",
     }
 }
 

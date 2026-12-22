@@ -7,6 +7,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Event {
     Field(Option<FieldSnapshot>),
     DebounceElapsed(u64),
@@ -91,6 +92,7 @@ pub enum Action {
     ArmKeys,
     DisarmKeys,
     AutoPaused(Vec<String>),
+    AcceptIgnored(String),
     SkipWord(String),
     Learn(Sample),
     Noticed(SignOff),

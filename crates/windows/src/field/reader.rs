@@ -27,6 +27,7 @@ use crate::field::language::input_language;
 use crate::field::nearby;
 use crate::field::pace::{FOLLOW_EVERY, Pace};
 use crate::field::scintilla;
+use crate::field::shape::{self, Shape};
 use crate::host::com::Apartment;
 use crate::host::monitor::{monitor_dpi, rect_of, work_areas};
 use crate::host::process::blocked_by_rights;
@@ -242,7 +243,14 @@ pub(crate) fn automation() -> Result<IUIAutomation> {
 struct Held {
     nearby: NearbyCache,
     style: Option<Styled>,
+    shape: Option<Shaped>,
     blocked: bool,
+}
+
+struct Shaped {
+    field_id: u64,
+    shape: Shape,
+    at: Instant,
 }
 
 #[derive(PartialEq)]
@@ -259,6 +267,23 @@ struct Styled {
 }
 
 impl Held {
+    fn shape(&mut self, field_id: u64, read: impl FnOnce() -> Shape) -> Shape {
+        if let Some(held) = self
+            .shape
+            .as_ref()
+            .filter(|held| held.field_id == field_id && held.at.elapsed() < STYLE_FRESH)
+        {
+            return held.shape;
+        }
+        let shape = read();
+        self.shape = Some(Shaped {
+            field_id,
+            shape,
+            at: Instant::now(),
+        });
+        shape
+    }
+
     fn style(
         &mut self,
         key: StyleKey,
@@ -508,7 +533,7 @@ fn scintilla_snapshot(
     let title = window_title(target.root);
     nearby.clear();
     log_once("using Scintilla cursor support for focused editor controls");
-    Some(FieldSnapshot::from_parts(
+    let mut snapshot = FieldSnapshot::from_parts(
         config,
         FieldParts {
             field_id: scintilla::field_id(hwnd),
@@ -525,7 +550,9 @@ fn scintilla_snapshot(
             after_color: None,
             nearby: Vec::new(),
         },
-    ))
+    );
+    snapshot.bounds = scintilla::bounds(hwnd);
+    Some(snapshot)
 }
 
 fn target(automation: &IUIAutomation, source: Source) -> Result<Target> {
@@ -756,7 +783,10 @@ fn read(
         };
         let style = held.style(key, requested, || font(&caret, bounds.as_ref(), dpi));
         let element_rect = element.CurrentBoundingRectangle().ok().map(rect_of);
-        Ok(Some(FieldSnapshot::from_parts(
+        let shape = held.shape(field_id, || {
+            shape::of(automation, &element, &caret, root, element_rect)
+        });
+        let mut snapshot = FieldSnapshot::from_parts(
             config,
             FieldParts {
                 field_id,
@@ -773,6 +803,9 @@ fn read(
                 after_color: ahead,
                 nearby: cues,
             },
-        )))
+        );
+        snapshot.bounds = shape::text_box(element_rect, shape.inset);
+        snapshot.tab_moves_on = shape.tab_moves_on;
+        Ok(Some(snapshot))
     }
 }
